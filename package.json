@@ -25,7 +25,7 @@
     "@iwsdk/scene-composition": "1.1.0",
     "@iwsdk/vite-plugin-dev": "1.1.0",
     "@playwright/test": "1.65.1",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "5.2.0",
