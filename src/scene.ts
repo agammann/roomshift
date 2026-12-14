@@ -386,12 +386,12 @@ export async function mountScene(container: HTMLElement, options: {
     if (compare) {
       const other = state.layouts.find(value => value.id !== state.activeId)!;
       for (const item of other.items) {
-        const edges = new LineSegments(new EdgesGeometry(new BoxGeometry(item.width, item.height, item.depth)), new LineBasicMaterial({ color: '#798bad', transparent: true, opacity: .4, depthTest: false }));
+        const edges = new LineSegments(new EdgesGeometry(new BoxGeometry(item.width, item.height, item.depth)), new LineBasicMaterial({ color: '#234b86', transparent: true, opacity: .85, depthTest: false }));
         edges.position.set(item.x, item.y + item.height / 2, item.z);
         edges.rotation.y = item.rotation;
         overlays.add(edges);
       }
-      label(`Ghost: layout ${other.id}`, new Vector3(0, .12, layout.room.depth / 2 + .18), '#657a9f');
+      label(`Ghost: layout ${other.id}`, new Vector3(0, .12, layout.room.depth / 2 + .18), '#234b86');
     }
     const selected = selectedItem(state);
     if (overlayOptions.gaps && selected) {
