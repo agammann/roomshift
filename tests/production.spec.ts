@@ -134,6 +134,19 @@ test('a transient startup read failure preserves an unseen valid saved plan', as
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).state.layouts[0].room.width, storageKey)).toBe(6.2);
 });
 
+test('armchair layout label follows switching and undo', async ({ page }) => {
+  await openEditor(page);
+  const guide = page.locator('.armchair-guide');
+  await guide.getByRole('button', { name: 'Select the armchair' }).click();
+  await guide.getByRole('button', { name: 'Move 30 cm left' }).click();
+  await page.getByRole('button', { name: /Layout B/ }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByText('Editing Layout B · Open floor')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(guide.getByText('Editing Layout A · Everyday')).toBeVisible();
+  await expect(guide.getByRole('button')).toHaveText('Move 30 cm left');
+});
+
 for (const width of [360, 1440]) {
   test(`armchair walkthrough moves the sample and supports undo at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 820 });
@@ -150,6 +163,8 @@ for (const width of [360, 1440]) {
     await expect(x).toHaveValue('160');
     await expect(guide).toContainText('70 cm');
     await expect(action).toHaveText('Move 30 cm left');
+    await expect(guide.getByText('Editing Layout A · Everyday')).toBeInViewport({ ratio: 1 });
+    await expect(action).toHaveAccessibleDescription('Editing Layout A · Everyday');
     await action.click();
     await expect(x).toHaveValue('130');
     await expect(guide).toContainText('100 cm');

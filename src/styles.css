@@ -42,6 +42,7 @@
   .compare-summary .compare-counts { order: 1; flex-basis: 100%; gap: 3px; }
 }
 
+#active-layout { overflow-wrap: anywhere; }
 .armchair-guide {
   display: flex;
   align-items: center;

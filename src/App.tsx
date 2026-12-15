@@ -143,8 +143,9 @@ function ArmchairGuide({ layout, selectionId, store }: {
     && JSON.stringify(layout) === JSON.stringify(activeLayout(initialState)) ? layout : null);
   const [moved, setMoved] = useState<Layout | null>(null);
   const chair = layout.items.find(item => item.id === 'chair-1');
+  const layoutLabel = <strong id="active-layout">Editing Layout {layout.id} · {layout.name}</strong>;
   if (!chair || (layout !== sample && layout !== moved)) {
-    return <p>Rearrange your actual belongings before moving anything heavy.</p>;
+    return <p>{layoutLabel}. Rearrange your actual belongings before moving anything heavy.</p>;
   }
 
   const selected = selectionId === chair.id;
@@ -163,7 +164,8 @@ function ArmchairGuide({ layout, selectionId, store }: {
         : selected ? `Armchair selected. Right wall gap: ${gap}.`
         : 'Try moving the armchair away from the wall.'}
     </span>
-    <button className="button secondary" onClick={nextStep}>
+    {layoutLabel}
+    <button className="button secondary" aria-describedby="active-layout" onClick={nextStep}>
       {layout === moved ? 'Undo armchair move' : selected ? 'Move 30 cm left' : 'Select the armchair'}
     </button>
   </div>;
