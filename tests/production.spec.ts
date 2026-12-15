@@ -133,3 +133,37 @@ test('a transient startup read failure preserves an unseen valid saved plan', as
   await expect(page.getByRole('button', { name: 'Changes not saved', exact: true })).toBeVisible();
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).state.layouts[0].room.width, storageKey)).toBe(6.2);
 });
+
+for (const width of [360, 1440]) {
+  test(`armchair walkthrough moves the sample and supports undo at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await openEditor(page);
+    const vr = page.getByRole('button', { name: 'Enter VR' });
+    await expect(vr).toHaveAccessibleDescription(/HTTPS.*WebXR.*hand tracking/);
+    await expect(page.getByText(/VR is optional/)).toBeInViewport();
+    const guide = page.locator('.armchair-guide');
+    const action = guide.getByRole('button');
+    await expect(action).toBeInViewport();
+    await expect(action).toHaveText('Select the armchair');
+    await action.press('Enter');
+    const x = page.getByRole('spinbutton', { name: 'Item X position' });
+    await expect(x).toHaveValue('160');
+    await expect(guide).toContainText('70 cm');
+    await expect(action).toHaveText('Move 30 cm left');
+    await action.click();
+    await expect(x).toHaveValue('130');
+    await expect(guide).toContainText('100 cm');
+    await expect(page.locator('.scene-issue')).toHaveCount(0);
+    await expect(action).toHaveText('Undo armchair move');
+    await action.click();
+    await expect(x).toHaveValue('160');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(x).toHaveValue('130');
+    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.state.layouts[0]
+      .items.find((item: { id: string }) => item.id === 'chair-1')?.x, storageKey)).toBe(1.3);
+    await page.reload();
+    await expect(guide).toHaveCount(0);
+    await expect(x).toHaveValue('130');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}

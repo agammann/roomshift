@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties } from 'react';
-import { activeLayout, clearanceForItem, exportPlanSvg, formatDistance, itemsOverlap, MAX_ITEMS, selectedItem, wallViolations, type Furniture, type ItemKind, type Layout, type PlannerStore } from './model';
+import { activeLayout, clearanceForItem, exportPlanSvg, formatDistance, initialState, itemsOverlap, MAX_ITEMS, selectedItem, wallViolations, type Furniture, type ItemKind, type Layout, type PlannerStore } from './model';
 import type { SceneController } from './scene';
 import { Icon } from './icons';
 import { Modal, NumberField, TextField } from './ui-components';
@@ -135,6 +135,40 @@ function CompareSummary({ layouts, active, onCopy }: { layouts: Layout[]; active
   return <div className="compare-summary"><div><strong>Comparing layouts</strong><span>Solid: {active.id} · Ghost: {active.id === 'A' ? 'B' : 'A'}</span></div><div className="compare-counts">{layouts.map(layout => <span key={layout.id}>Layout {layout.id}: {layout.items.length} items · {layoutIssues(layout).length} conflicts</span>)}</div><button className="button secondary" onClick={onCopy}>Copy {active.id} to {active.id === 'A' ? 'B' : 'A'}</button></div>;
 }
 
+function ArmchairGuide({ layout, selectionId, store }: {
+  layout: Layout; selectionId: string | null; store: PlannerStore;
+}) {
+  // Only offer the preset move in the untouched sample, never in a custom plan.
+  const [sample] = useState(() => !layout.items.some(item => item.photo)
+    && JSON.stringify(layout) === JSON.stringify(activeLayout(initialState)) ? layout : null);
+  const [moved, setMoved] = useState<Layout | null>(null);
+  const chair = layout.items.find(item => item.id === 'chair-1');
+  if (!chair || (layout !== sample && layout !== moved)) {
+    return <p>Rearrange your actual belongings before moving anything heavy.</p>;
+  }
+
+  const selected = selectionId === chair.id;
+  const gap = formatDistance(clearanceForItem(chair, layout).walls.right);
+  const nextStep = () => {
+    if (layout === moved) store.undo();
+    else if (!selected) store.select(chair.id);
+    else if (store.patchItem(chair.id, { x: chair.x - 0.3 })) {
+      setMoved(activeLayout(store.getState()));
+    }
+  };
+
+  return <div className="armchair-guide">
+    <span role="status">
+      {layout === moved ? `Armchair moved. Right wall gap: ${gap}.`
+        : selected ? `Armchair selected. Right wall gap: ${gap}.`
+        : 'Try moving the armchair away from the wall.'}
+    </span>
+    <button className="button secondary" onClick={nextStep}>
+      {layout === moved ? 'Undo armchair move' : selected ? 'Move 30 cm left' : 'Select the armchair'}
+    </button>
+  </div>;
+}
+
 export default function App({ store }: { store: PlannerStore }) {
   const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
   const layout = activeLayout(state);
@@ -246,11 +280,14 @@ export default function App({ store }: { store: PlannerStore }) {
     : 'Immersive VR requires a compatible WebXR browser with hand tracking.';
 
   return <div className="app-shell">
-    <header className="topbar"><a className="brand" href="#" onClick={event => { event.preventDefault(); setModal('help'); }} aria-label="Roomshift help"><Icon name="room" size={40}/><span>Roomshift</span></a><span className="header-divider"/><button className="room-title" onClick={() => setModal('room')}>My living room<Icon name="chevron" size={17}/></button><button className={`save-status ${saveStatus === 'error' ? 'save-error' : ''}`} onClick={() => { const saved = store.save(); setSaveStatus(saved ? 'saved' : 'error'); notify(saved ? 'Both layouts saved on this device.' : 'Storage is unavailable, full, or contains protected saved data. Existing saved data is preserved. Reloading will lose unsaved edits. An SVG export shows only the current layout; it is not an editable backup and does not include the other layout or photos.'); }} title="Save both layouts in this browser">{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved on this device' : 'Changes not saved'}</button><div className="header-actions"><button className="button secondary export-button" onClick={exportPlan}><Icon name="export"/>Export 2D plan</button><button className="button primary vr-button" onClick={enterXR} disabled={!sceneStatus.ready || !sceneStatus.xrSupported || enteringXR || sceneStatus.inXR} title={xrTitle}><Icon name="headset"/>{enteringXR ? 'Entering VR…' : sceneStatus.inXR ? 'VR active' : 'Enter VR'}</button></div></header>
+    <header className="topbar"><a className="brand" href="#" onClick={event => { event.preventDefault(); setModal('help'); }} aria-label="Roomshift help"><Icon name="room" size={40}/><span>Roomshift</span></a><span className="header-divider"/><button className="room-title" onClick={() => setModal('room')}>My living room<Icon name="chevron" size={17}/></button><button className={`save-status ${saveStatus === 'error' ? 'save-error' : ''}`} onClick={() => { const saved = store.save(); setSaveStatus(saved ? 'saved' : 'error'); notify(saved ? 'Both layouts saved on this device.' : 'Storage is unavailable, full, or contains protected saved data. Existing saved data is preserved. Reloading will lose unsaved edits. An SVG export shows only the current layout; it is not an editable backup and does not include the other layout or photos.'); }} title="Save both layouts in this browser">{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved on this device' : 'Changes not saved'}</button><div className="header-actions"><button className="button secondary export-button" onClick={exportPlan}><Icon name="export"/>Export 2D plan</button><button className="button primary vr-button" onClick={enterXR} disabled={!sceneStatus.ready || !sceneStatus.xrSupported || enteringXR || sceneStatus.inXR} aria-describedby="vr-requirements" title={xrTitle}><Icon name="headset"/>{enteringXR ? 'Entering VR…' : sceneStatus.inXR ? 'VR active' : 'Enter VR'}</button></div></header>
     <main className="editor-layout">
       <RoomRail layout={layout} selectionId={state.selectionId} store={store} onAdd={() => setModal('add')} onItemMenu={openItemMenu} notify={notify}/>
       <section className={`workspace ${view === 'life-size' ? 'life-size-workspace' : ''}`} aria-label="Room layout workspace">
-        <div className="workspace-intro"><h1>Make room for a better layout.</h1><p>Rearrange your actual belongings before moving anything heavy.</p><div className="workspace-controls"><div className="segmented-control view-control" aria-label="View mode"><button className={view === 'tabletop' ? 'active' : ''} aria-pressed={view === 'tabletop'} onClick={() => setView('tabletop')}>Tabletop</button><button className={view === 'life-size' ? 'active' : ''} aria-pressed={view === 'life-size'} onClick={() => setView('life-size')}>Life-size</button></div><label className="checkbox-label"><input type="checkbox" checked={gaps} onChange={event => setGaps(event.target.checked)}/><span>Show gaps</span></label><label className="checkbox-label"><input type="checkbox" checked={overlaps} onChange={event => setOverlaps(event.target.checked)}/><span>Show overlaps</span></label></div></div>
+        <div className="workspace-intro"><h1>Make room for a better layout.</h1>
+          <ArmchairGuide layout={layout} selectionId={state.selectionId} store={store}/>
+          <p id="vr-requirements">VR is optional. Use HTTPS in a WebXR headset browser with hand tracking.</p>
+          <div className="workspace-controls"><div className="segmented-control view-control" aria-label="View mode"><button className={view === 'tabletop' ? 'active' : ''} aria-pressed={view === 'tabletop'} onClick={() => setView('tabletop')}>Tabletop</button><button className={view === 'life-size' ? 'active' : ''} aria-pressed={view === 'life-size'} onClick={() => setView('life-size')}>Life-size</button></div><label className="checkbox-label"><input type="checkbox" checked={gaps} onChange={event => setGaps(event.target.checked)}/><span>Show gaps</span></label><label className="checkbox-label"><input type="checkbox" checked={overlaps} onChange={event => setOverlaps(event.target.checked)}/><span>Show overlaps</span></label></div></div>
         <div className="scene-area"><div className="scene-host" ref={sceneElement} aria-label="Interactive three-dimensional room"/>
           {!sceneStatus.ready ? <div className="scene-message" role="status">{sceneStatus.error ? <><strong>The 3D view could not start.</strong><p>{sceneStatus.error}</p><button className="button secondary" onClick={() => setSceneRetry(value => value + 1)}>Try again</button></> : <><span className="loading-room"><Icon name="room" size={32}/></span><span>Opening your room…</span></>}</div> : null}
           {view === 'life-size' && sceneStatus.ready ? <div className="view-note">Life-size preview · Drag to look around</div> : null}

@@ -41,3 +41,22 @@
   .compare-summary { row-gap: 6px; }
   .compare-summary .compare-counts { order: 1; flex-basis: 100%; gap: 3px; }
 }
+
+.armchair-guide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-top: 9px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--forest-dark);
+}
+.armchair-guide button { pointer-events: auto; min-height: 40px; padding: 8px 14px; font-size: 14px; }
+#vr-requirements { margin: 8px auto 0; font-size: 13px; line-height: 1.45; }
+.workspace-intro .workspace-controls { margin-top: 16px; }
+@media (max-width: 760px) {
+  .workspace { height: 765px; }
+  .workspace-intro { padding-top: 20px; }
+}
