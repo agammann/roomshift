@@ -121,7 +121,7 @@ function Inspector({ item, layout, store, onItemMenu, notify }: { item: Furnitur
     </div>{item.kind === 'art' ? <div className="elevation-field"><NumberField label="Bottom above floor (cm)" ariaLabel="Art elevation" value={item.y * 100} min={0} max={500} step={5} onCommit={y => store.patchItem(item.id, { y: y / 100 })} onInvalid={notify}/></div> : null}
     <div className="rotation-row"><NumberField label="Rotation" ariaLabel="Item rotation" value={degrees} min={-36000} max={36000} step={15} unit="°" onCommit={value => store.patchItem(item.id, { rotation: value * Math.PI / 180 })} onInvalid={notify}/><button className="icon-button outlined" aria-label="Rotate item 15 degrees left" onClick={() => store.patchItem(item.id, { rotation: item.rotation - Math.PI / 12 })}><Icon name="rotate-left"/></button><button className="icon-button outlined" aria-label="Rotate item 15 degrees right" onClick={() => store.patchItem(item.id, { rotation: item.rotation + Math.PI / 12 })}><Icon name="rotate-right"/></button></div></section>
     <section className="inspector-section clearance-section"><h3>Clearance</h3>
-      <dl className="clearance-list"><div><dt title={clearance.closest?.name}>Closest item</dt><dd className={overlapping.length ? 'warning-text' : ''}>{clearance.closest ? formatDistance(clearance.closest.distance) : '—'}</dd></div>
+      <dl className="clearance-list"><div><dt>Closest item{clearance.closest && `: ${clearance.closest.name}`}</dt><dd className={overlapping.length ? 'warning-text' : ''}>{clearance.closest ? formatDistance(clearance.closest.distance) : '—'}</dd></div>
       {(['right', 'left', 'back', 'front'] as const).map(wall => <div key={wall}><dt>{wall[0].toUpperCase() + wall.slice(1)} wall</dt><dd className={clearance.walls[wall] < -.001 ? 'warning-text' : ''}>{distance(clearance.walls[wall])}</dd></div>)}</dl>
       {overlapping.length > 0 ? <p className="issue-note">Overlaps {overlapping.map(other => other.name).join(', ')}.</p> : null}
       {outside.length > 0 ? <p className="issue-note">Outside the {outside.join(', ')} boundary.</p> : null}
@@ -149,7 +149,8 @@ function ArmchairGuide({ layout, selectionId, store }: {
   }
 
   const selected = selectionId === chair.id;
-  const gap = formatDistance(clearanceForItem(chair, layout).walls.right);
+  const { walls, closest } = clearanceForItem(chair, layout);
+  const gap = formatDistance(walls.right);
   const nextStep = () => {
     if (layout === moved) store.undo();
     else if (!selected) store.select(chair.id);
@@ -163,6 +164,7 @@ function ArmchairGuide({ layout, selectionId, store }: {
       {layout === moved ? `Armchair moved. Right wall gap: ${gap}.`
         : selected ? `Armchair selected. Right wall gap: ${gap}.`
         : 'Try moving the armchair away from the wall.'}
+      {layout === moved && closest && ` ${closest.name}: ${formatDistance(closest.distance)}.`}
     </span>
     {layoutLabel}
     <button className="button secondary" aria-describedby="active-layout" onClick={nextStep}>

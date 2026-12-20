@@ -167,7 +167,11 @@ for (const width of [360, 1440]) {
     await expect(action).toHaveAccessibleDescription('Editing Layout A · Everyday');
     await action.click();
     await expect(x).toHaveValue('130');
-    await expect(guide).toContainText('100 cm');
+    await expect(guide).toContainText('Right wall gap: 100 cm');
+    await expect(guide.getByRole('status')).toContainText('Side table: 22 cm');
+    const closest = page.locator('.clearance-list > div').first();
+    await expect(closest.locator('dt')).toHaveText('Closest item: Side table');
+    await expect(closest.locator('dd')).toHaveText('22 cm');
     await expect(page.locator('.scene-issue')).toHaveCount(0);
     await expect(action).toHaveText('Undo armchair move');
     await action.click();
