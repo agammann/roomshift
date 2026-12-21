@@ -1,6 +1,6 @@
 # Roomshift
 
-**Rearrange your actual belongings before moving anything heavy.**
+Move the sample room’s armchair 30 cm left. The gap to the right wall grows **from 70 cm to 100 cm**. The side table stays 22 cm away. [See the measurements before and after Undo](tests/production.spec.ts#L151-L178).
 
 Roomshift is a browser and WebXR planner for one rectangular room and the furniture you already own. Enter measurements, try an arrangement in a tabletop model, inspect it at life size, compare two layouts, and export a measured 2D plan.
 
