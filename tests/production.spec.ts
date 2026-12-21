@@ -181,9 +181,17 @@ for (const width of [360, 1440]) {
     await page.getByRole('button', { name: /Layout B/ }).click();
     await page.getByRole('button', { name: /Layout A/ }).click();
     await expect(action).toHaveText('Undo armchair move');
-    await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.state.layouts[0]
-      .items.find((item: { id: string }) => item.id === 'chair-1')?.x, storageKey)).toBe(1.3);
+    // The chair in A can already be at 1.3 while B is still the saved active layout.
+    await expect.poll(() => page.evaluate(key => {
+      const state = JSON.parse(localStorage.getItem(key) ?? 'null')?.state;
+      return {
+        activeId: state?.activeId,
+        selectionId: state?.selectionId,
+        chairX: state?.layouts[0].items.find((item: { id: string }) => item.id === 'chair-1')?.x,
+      };
+    }, storageKey)).toEqual({ activeId: 'A', selectionId: 'chair-1', chairX: 1.3 });
     await page.reload();
+    await expect(page.getByText('Editing Layout A · Everyday')).toBeVisible();
     await expect(guide).toHaveCount(0);
     await expect(x).toHaveValue('130');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
