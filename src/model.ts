@@ -308,8 +308,8 @@ export function createPlannerStore(start: AppState = initialState, storage: Stor
     setActive: id => {
       if (!['A', 'B'].includes(id)) return false;
       endEdit();
-      const next = copyState(state);
-      next.activeId = id;
+      // Keep unchanged layout identities for the armchair guide across switches.
+      const next = { ...state, activeId: id, layouts: [...state.layouts] };
       next.selectionId = activeLayout(next).items.some(item => item.id === state.selectionId) ? state.selectionId : null;
       return apply(next, false);
     },

@@ -178,6 +178,9 @@ for (const width of [360, 1440]) {
     await expect(x).toHaveValue('160');
     await page.getByRole('button', { name: 'Redo', exact: true }).click();
     await expect(x).toHaveValue('130');
+    await page.getByRole('button', { name: /Layout B/ }).click();
+    await page.getByRole('button', { name: /Layout A/ }).click();
+    await expect(action).toHaveText('Undo armchair move');
     await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null')?.state.layouts[0]
       .items.find((item: { id: string }) => item.id === 'chair-1')?.x, storageKey)).toBe(1.3);
     await page.reload();
