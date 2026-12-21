@@ -278,3 +278,13 @@ test('the downloaded SVG fits wide names and readable measurements inside the pa
   });
   expect(overflow).toEqual([]);
 });
+
+test('leaving a rounded measurement untouched preserves its precision and undo history', async ({ page }) => {
+  await openEditor(page);
+  await setWidth(page, '5.456');
+  const width = page.getByLabel('Room width', { exact: true });
+  await width.focus();
+  await width.press('Tab');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(width).toHaveValue('5.4');
+});

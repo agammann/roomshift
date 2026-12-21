@@ -11,6 +11,8 @@ export function NumberField({ label, value, min, max, step = 1, unit, onCommit, 
   const [draft, setDraft] = useState(() => displayNumber(value));
   useEffect(() => { setDraft(displayNumber(value)); }, [value]);
   const commit = (raw: string) => {
+    // Blurring an unchanged display must not round the stored measurement.
+    if (raw === displayNumber(value)) return;
     const next = Number(raw);
     if (raw.trim() === '' || !Number.isFinite(next) || next < min || next > max) {
       setDraft(displayNumber(value));
