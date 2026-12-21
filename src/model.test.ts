@@ -317,3 +317,70 @@ test('a recovered empty store permits repeated saves after a failed startup read
   assert.equal(store.save(), true);
   assert.equal(deserializeState(storage.getItem(STORAGE_KEY)!)?.layouts[0].room.width, 6.3);
 });
+
+test('a stale store cannot overwrite another save, even on retry, until it loads that version', () => {
+  const storage = new MemoryStorage();
+  const first = createPlannerStore(initialState, storage);
+  const older = createPlannerStore(initialState, storage);
+  assert.equal(first.save(), true);
+  assert.equal(older.load(), true);
+  first.setRoom({ width: 6.2 });
+  assert.equal(first.save(), true);
+  const saved = storage.getItem(STORAGE_KEY);
+  older.setActive('B');
+  assert.equal(older.save(), false);
+  older.renameLayout('Unsaved arrangement');
+  assert.equal(older.save(), false);
+  assert.equal(storage.getItem(STORAGE_KEY), saved);
+  assert.equal(activeLayout(older.getState()).name, 'Unsaved arrangement');
+  assert.equal(older.canUndo(), true);
+
+  assert.equal(older.load(), true);
+  assert.equal(older.canUndo(), false);
+  assert.equal(activeLayout(older.getState()).room.width, 6.2);
+  older.setActive('B');
+  assert.equal(older.save(), true);
+  assert.equal(first.save(), false);
+});
+
+test('first writes, replaced valid bytes and external deletion are protected', () => {
+  const storage = new MemoryStorage();
+  const store = createPlannerStore(initialState, storage);
+  assert.equal(store.load(), false);
+  store.setRoom({ width: 6.3 });
+  const original = serializeState(initialState);
+  storage.setItem(STORAGE_KEY, original);
+  assert.equal(store.save(), false);
+  assert.equal(storage.getItem(STORAGE_KEY), original);
+  assert.equal(store.load(), true);
+  storage.setItem(STORAGE_KEY, original + '\n');
+  assert.equal(store.save(), false);
+  assert.equal(storage.getItem(STORAGE_KEY), original + '\n');
+  storage.values.delete(STORAGE_KEY);
+  assert.equal(store.save(), false);
+  assert.equal(storage.getItem(STORAGE_KEY), null);
+});
+
+test('long SVG labels preserve Unicode, escaped XML, dimensions, elevation and warnings', () => {
+  const layout = fresh().layouts[0];
+  layout.name = 'W'.repeat(60);
+  layout.items = [fixture({ name: 'W'.repeat(43) + '🛋 & <test>', y: 2 })];
+  const svg = exportPlanSvg(layout);
+  assert.doesNotMatch(svg, /[\uD800-\uDFFF]/u);
+  const text = [...svg.matchAll(/<text [^>]+>(.*?)<\/text>/g)].map(match => match[1]).join('');
+  assert.ok(text.includes(layout.name));
+  assert.ok(text.includes('W'.repeat(43) + '🛋 &amp; &lt;test&gt;'));
+  assert.match(text, /200 cm × 200 cm × 100 cm · x 0 cm, z 0 cm · 0° · bottom 200 cm/);
+  assert.match(text, /CHECK OVERLAP \/ BOUNDARY/);
+});
+
+test('tabs starting together can share an identical first save without rewriting it', () => {
+  const storage = new MemoryStorage();
+  const first = createPlannerStore(initialState, storage);
+  const second = createPlannerStore(initialState, storage);
+  assert.equal(first.load(), false);
+  assert.equal(second.load(), false);
+  assert.equal(first.save(), true);
+  storage.setItem = () => { throw Error('unexpected write'); };
+  assert.equal(second.save(), true);
+});

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties } from 'react';
-import { activeLayout, clearanceForItem, exportPlanSvg, formatDistance, initialState, itemsOverlap, MAX_ITEMS, selectedItem, wallViolations, type Furniture, type ItemKind, type Layout, type PlannerStore } from './model';
+import { activeLayout, clearanceForItem, exportPlanSvg, formatDistance, initialState, itemsOverlap, MAX_ITEMS, selectedItem, STORAGE_KEY, wallViolations, type SaveResult, type Furniture, type ItemKind, type Layout, type PlannerStore } from './model';
 import type { SceneController } from './scene';
 import { Icon } from './icons';
 import { Modal, NumberField, TextField } from './ui-components';
@@ -184,15 +184,15 @@ export default function App({ store }: { store: PlannerStore }) {
   const [modal, setModal] = useState<ModalName>(null);
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [saveStatus, setSaveStatus] = useState<'saving' | 'saved' | 'error'>('saving');
+  const [saveStatus, setSaveStatus] = useState<'saving' | SaveResult>('saving');
   const [sceneStatus, setSceneStatus] = useState<SceneStatus>({ ready: false, xrSupported: false, inXR: false });
   const [sceneRetry, setSceneRetry] = useState(0);
   const [enteringXR, setEnteringXR] = useState(false);
   const sceneElement = useRef<HTMLDivElement>(null);
   const controller = useRef<SceneController | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sceneOptions = useRef({ view, compare, gaps, overlaps });
-  sceneOptions.current = { view, compare, gaps, overlaps };
+  const sceneOptions = useRef({ view, compare, gaps, overlaps, saveStatus });
+  sceneOptions.current = { view, compare, gaps, overlaps, saveStatus };
   const issues = useMemo(() => layoutIssues(layout), [layout]);
   const menuItem = layout.items.find(belonging => belonging.id === menuItemId) ?? null;
 
@@ -203,9 +203,23 @@ export default function App({ store }: { store: PlannerStore }) {
   }
 
   useEffect(() => {
-    setSaveStatus('saving');
-    const timer = setTimeout(() => setSaveStatus(store.save() ? 'saved' : 'error'), 300);
-    return () => clearTimeout(timer);
+    const checkVersion = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY && event.key !== null) return;
+      const issue = store.storageIssue();
+      if (issue) setSaveStatus(issue);
+    };
+    window.addEventListener('storage', checkVersion);
+    return () => window.removeEventListener('storage', checkVersion);
+  }, [store]);
+
+  useEffect(() => {
+    setSaveStatus(status => status === 'conflict' ? status : 'saving');
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const result = await store.saveToDevice();
+      if (!cancelled) setSaveStatus(result);
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [store, state.layouts]);
 
   useEffect(() => {
@@ -216,7 +230,7 @@ export default function App({ store }: { store: PlannerStore }) {
     setSceneStatus({ ready: false, xrSupported: false, inXR: false });
     import('./scene').then(({ mountScene }) => {
       if (cancelled) return null;
-      return mountScene(host, { store, onStatus: status => {
+      return mountScene(host, { store, hasSaveConflict: () => sceneOptions.current.saveStatus === 'conflict', onStatus: status => {
         if (cancelled) return;
         setSceneStatus(status);
         if (mounted) {
@@ -274,17 +288,32 @@ export default function App({ store }: { store: PlannerStore }) {
 
   function openItemMenu(id: string) { setMenuItemId(id); setModal('item'); }
   function copyLayout() { store.copyActiveToOther(); notify(`Layout ${layout.id} copied to Layout ${layout.id === 'A' ? 'B' : 'A'}. Undo restores the previous layout.`); }
-  function retrySave() {
-    const saved = store.save();
-    setSaveStatus(saved ? 'saved' : 'error');
-    notify(saved ? 'Both layouts saved on this device.' : 'Storage is unavailable, full, or contains protected saved data. Existing saved data is preserved. Reloading will lose unsaved edits. An SVG export shows only the current layout; it is not an editable backup and does not include the other layout or photos.');
+  function loadSaved() {
+    if (!window.confirm('Discard this tab’s unsaved edits and undo history and load both saved layouts?')) return;
+    if (store.load()) setSaveStatus('saved');
+    else notify('No readable saved version found. Your edits are still in this tab.');
+  }
+
+  async function retrySave() {
+    const result = await store.saveToDevice();
+    setSaveStatus(result);
+    if (result === 'conflict') return;
+    notify(result === 'saved' ? 'Both layouts saved on this device.' : 'Storage is full or protected, or browser storage or Web Locks are unavailable. Existing saved data is preserved. Reloading will lose unsaved edits. An SVG export shows only the current layout; it is not an editable backup and does not include the other layout or photos.');
   }
   const xrTitle = sceneStatus.xrSupported
     ? 'Enter an immersive room view'
     : 'Immersive VR requires a compatible WebXR browser with hand tracking.';
 
   return <div className="app-shell">
-    <header className="topbar"><a className="brand" href="#" onClick={event => { event.preventDefault(); setModal('help'); }} aria-label="Roomshift help"><Icon name="room" size={40}/><span>Roomshift</span></a><span className="header-divider"/><button className="room-title" onClick={() => setModal('room')}>My living room<Icon name="chevron" size={17}/></button><button className={`save-status ${saveStatus === 'error' ? 'save-error' : ''}`} onClick={() => { const saved = store.save(); setSaveStatus(saved ? 'saved' : 'error'); notify(saved ? 'Both layouts saved on this device.' : 'Storage is unavailable, full, or contains protected saved data. Existing saved data is preserved. Reloading will lose unsaved edits. An SVG export shows only the current layout; it is not an editable backup and does not include the other layout or photos.'); }} title="Save both layouts in this browser">{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved on this device' : 'Changes not saved'}</button><div className="header-actions"><button className="button secondary export-button" onClick={exportPlan}><Icon name="export"/>Export 2D plan</button><button className="button primary vr-button" onClick={enterXR} disabled={!sceneStatus.ready || !sceneStatus.xrSupported || enteringXR || sceneStatus.inXR} aria-describedby="vr-requirements" title={xrTitle}><Icon name="headset"/>{enteringXR ? 'Entering VR…' : sceneStatus.inXR ? 'VR active' : 'Enter VR'}</button></div></header>
+    <header className="topbar"><a className="brand" href="#" onClick={event => { event.preventDefault(); setModal('help'); }} aria-label="Roomshift help"><Icon name="room" size={40}/><span>Roomshift</span></a><span className="header-divider"/><button className="room-title" onClick={() => setModal('room')}>My living room<Icon name="chevron" size={17}/></button>
+      <button className={`save-status ${saveStatus === 'error' || saveStatus === 'conflict' ? 'save-error' : ''}`} onClick={retrySave} title="Save both layouts in this browser">
+        {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved on this device' : 'Changes not saved'}
+      </button>
+      <div className="header-actions"><button className="button secondary export-button" onClick={exportPlan}><Icon name="export"/>Export 2D plan</button><button className="button primary vr-button" onClick={enterXR} disabled={!sceneStatus.ready || !sceneStatus.xrSupported || enteringXR || sceneStatus.inXR} aria-describedby="vr-requirements" title={xrTitle}><Icon name="headset"/>{enteringXR ? 'Entering VR…' : sceneStatus.inXR ? 'VR active' : 'Enter VR'}</button></div></header>
+    {saveStatus === 'conflict' ? <div className="save-conflict" role="alert">
+      <span>Saved work changed in another tab. Edits here are unsaved. Export each layout before loading. SVGs omit photos and cannot be edited in Roomshift.</span>
+      <button className="button secondary" onClick={loadSaved}>Load saved version</button>
+    </div> : null}
     <main className="editor-layout">
       <RoomRail layout={layout} selectionId={state.selectionId} store={store} onAdd={() => setModal('add')} onItemMenu={openItemMenu} notify={notify}/>
       <section className={`workspace ${view === 'life-size' ? 'life-size-workspace' : ''}`} aria-label="Room layout workspace">

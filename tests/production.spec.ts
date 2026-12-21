@@ -189,3 +189,84 @@ for (const width of [360, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+test('an older tab keeps its edits until the user confirms loading the saved version', async ({ page, context }) => {
+  await openEditor(page);
+  await expect(page.getByText('Saved on this device')).toBeVisible();
+  const older = await context.newPage();
+  await openEditor(older);
+  await setWidth(page, '6.2');
+  await expect(page.getByText('Saved on this device')).toBeVisible();
+  await older.getByRole('button', { name: /Layout B/ }).click();
+  await expect(older.getByRole('alert')).toContainText('another tab');
+  await older.getByRole('button', { name: 'Changes not saved' }).click();
+  expect(await exportPlan(older)).toContain('540 cm × 420 cm');
+  await page.reload();
+  await expect(page.getByLabel('Room width')).toHaveValue('6.2');
+  await older.setViewportSize({ width: 390, height: 844 });
+  const load = older.getByRole('button', { name: 'Load saved version' });
+  await expect(load).toBeInViewport();
+  older.once('dialog', dialog => dialog.dismiss());
+  await load.click();
+  await expect(older.getByLabel('Room width')).toHaveValue('5.4');
+  older.once('dialog', dialog => dialog.accept());
+  await load.click();
+  await expect(older.getByLabel('Room width')).toHaveValue('6.2');
+  await expect(load).toHaveCount(0);
+  await setWidth(older, '6.4');
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).state.layouts[0].room.width, storageKey)).toBe(6.4);
+});
+
+test('two queued autosaves commit just one version and retain the other edit locally', async ({ page, context }) => {
+  await openEditor(page);
+  await expect(page.getByText('Saved on this device')).toBeVisible();
+  const other = await context.newPage();
+  await openEditor(other);
+  await expect(other.getByText('Saved on this device')).toBeVisible();
+
+  // Hold the real origin lock until both debounce timers have fired.
+  await page.evaluate(key => new Promise<void>(ready => {
+    void navigator.locks.request(key, () => new Promise<void>(release => {
+      window.addEventListener('release-lock', () => release(), { once: true });
+      ready();
+    }));
+  }), storageKey);
+  await Promise.all([setWidth(page, '6.2'), setWidth(other, '6.3')]);
+  await expect.poll(() => page.evaluate(async key =>
+    (await navigator.locks.query()).pending?.filter(lock => lock.name === key).length, storageKey)).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event('release-lock')));
+  await expect.poll(() => Promise.all([page, other].map(tab => tab.locator('.save-status').innerText())).then(values => values.sort()))
+    .toEqual(['Changes not saved', 'Saved on this device']);
+  const winner = await page.getByText('Saved on this device').isVisible() ? page : other;
+  const loser = winner === page ? other : page;
+  await expect(loser.getByRole('alert')).toContainText('another tab');
+  await expect(loser.getByLabel('Room width')).toHaveValue(loser === page ? '6.2' : '6.3');
+  await winner.reload();
+  await expect(winner.getByLabel('Room width')).toHaveValue(winner === page ? '6.2' : '6.3');
+});
+
+test('the downloaded SVG fits wide names and readable measurements inside the page', async ({ page }) => {
+  await openEditor(page);
+  const name = 'W'.repeat(60);
+  await page.getByRole('button', { name: 'My living room' }).click();
+  await page.getByLabel('Layout A name').fill(name);
+  await page.getByLabel('Layout A name').press('Enter');
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Item name').fill(name);
+  await page.getByLabel('Item name').press('Enter');
+  const svg = await exportPlan(page);
+  await page.route('**/plan.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: svg }));
+  await page.goto('/plan.svg');
+  const text = await page.locator('text').allTextContents();
+  expect(text.join('')).toContain('Roomshift · ' + name);
+  expect(text.join('')).toContain('1. ' + name);
+  expect(text).toContain('210 cm × 85 cm × 78 cm · x -60 cm, z -85 cm · 0°');
+  const overflow = await page.locator('svg').evaluate(root => {
+    const page = root.getBoundingClientRect();
+    return Array.from(root.querySelectorAll('text')).filter(label => {
+      const box = label.getBoundingClientRect();
+      return box.width === 0 || box.left < page.left || box.right > page.right || box.top < page.top || box.bottom > page.bottom;
+    }).map(label => label.textContent);
+  });
+  expect(overflow).toEqual([]);
+});

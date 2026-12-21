@@ -27,6 +27,7 @@ export interface ItemClearance {
   walls: { left: number; right: number; back: number; front: number };
   closest: { id: string; name: string; distance: number } | null;
 }
+export type SaveResult = 'saved' | 'conflict' | 'error';
 export interface PlannerStore {
   getState(): AppState;
   subscribe(listener: () => void): () => void;
@@ -46,6 +47,8 @@ export interface PlannerStore {
   canUndo(): boolean;
   canRedo(): boolean;
   save(): boolean;
+  saveToDevice(): Promise<SaveResult>;
+  storageIssue(): 'conflict' | 'error' | null;
   load(): boolean;
 }
 
@@ -269,6 +272,8 @@ export function createPlannerStore(start: AppState = initialState, storage: Stor
   const listeners = new Set<() => void>();
   const past: AppState[] = [], future: AppState[] = [];
   let editStart: AppState | null = null;
+  // The exact v1 bytes we loaded or saved are our version, including legacy formatting.
+  let baseline: string | null = null;
   let failedLoadRead = false;
   let itemCounter = 0;
   const notify = () => { for (const listener of listeners) listener(); };
@@ -297,6 +302,34 @@ export function createPlannerStore(start: AppState = initialState, storage: Stor
     remember(before);
     notify();
     return true;
+  };
+  const storageIssue = (): 'conflict' | 'error' | null => {
+    if (!storage) return 'error';
+    try {
+      const current = storage.getItem(STORAGE_KEY);
+      if (current !== null && failedLoadRead) return 'error';
+      if (current === baseline) return null;
+      // Two tabs can initialize an empty origin with the identical sample.
+      // Adopt those bytes without writing them a second time.
+      if (baseline === null && current === serializeState(state)) {
+        baseline = current;
+        return null;
+      }
+      if (current !== null && !deserializeState(current)) return 'error';
+      return 'conflict';
+    } catch { return 'error'; }
+  };
+  const save = (): SaveResult => {
+    if (!storage) return 'error';
+    try {
+      const serialized = serializeState(state);
+      const issue = storageIssue();
+      if (issue) return issue;
+      if (serialized !== baseline) storage.setItem(STORAGE_KEY, serialized);
+      baseline = serialized;
+      failedLoadRead = false;
+      return 'saved';
+    } catch { return 'error'; }
   };
   return {
     getState: () => state,
@@ -380,17 +413,13 @@ export function createPlannerStore(start: AppState = initialState, storage: Stor
     },
     canUndo: () => past.length > 0 || (editStart !== null && contentKey(editStart) !== contentKey(state)),
     canRedo: () => future.length > 0 && (editStart === null || contentKey(editStart) === contentKey(state)),
-    save: () => {
-      if (!storage) return false;
-      try {
-        // A rejected startup load must not become permission to overwrite its bytes.
-        // Re-read before every write, including retries after an unavailable store.
-        const existing = storage.getItem(STORAGE_KEY);
-        if (existing !== null && (failedLoadRead || !deserializeState(existing))) return false;
-        storage.setItem(STORAGE_KEY, serializeState(state));
-        failedLoadRead = false;
-        return true;
-      } catch { return false; }
+    storageIssue,
+    save: () => save() === 'saved',
+    saveToDevice: async () => {
+      // localStorage has no atomic compare-and-set. Serialize the entire check/write
+      // across tabs and fail closed if the browser refuses the lock.
+      try { return await navigator.locks.request(STORAGE_KEY, save); }
+      catch { return 'error'; }
     },
     load: () => {
       if (!storage) return false;
@@ -400,6 +429,7 @@ export function createPlannerStore(start: AppState = initialState, storage: Stor
         const loaded = deserializeState(serialized);
         if (!loaded) return false;
         editStart = null; past.length = 0; future.length = 0;
+        baseline = serialized;
         failedLoadRead = false;
         state = freezeState(loaded); notify(); return true;
       } catch { failedLoadRead = true; return false; }
@@ -415,16 +445,26 @@ export function xmlEscape(value: string): string {
 export function exportPlanSvg(layout: Layout): string {
   const scale = 110, margin = 94;
   const planWidth = layout.room.width * scale, planDepth = layout.room.depth * scale;
-  const pageWidth = Math.max(820, planWidth + margin * 2), pageHeight = planDepth + 220 + layout.items.length * 27;
-  const left = (pageWidth - planWidth) / 2, top = 118;
+  const pageWidth = Math.max(820, planWidth + margin * 2);
+  // Reserve space for wide glyphs, even in a single unbroken name. Split before
+  // escaping so an XML entity or a surrogate pair never spans lines.
+  const wrap = (label: string, size: number) => {
+    const limit = Math.floor((pageWidth - 80) / (size * 1.2));
+    const chars = Array.from(label);
+    const columns = Math.ceil(chars.length / Math.ceil(chars.length / limit));
+    const rows: string[] = [];
+    for (let i = 0; i < chars.length; i += columns) rows.push(xmlEscape(chars.slice(i, i + columns).join('')));
+    return rows;
+  };
+  const title = wrap(`Roomshift · ${layout.name}`, 26);
+  const left = (pageWidth - planWidth) / 2, top = 128 + (title.length - 1) * 32;
   const map = (point: Point) => `${(left + (point.x + layout.room.width / 2) * scale).toFixed(2)},${(top + (point.z + layout.room.depth / 2) * scale).toFixed(2)}`;
   const lines: string[] = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${pageWidth}" height="${pageHeight}" viewBox="0 0 ${pageWidth} ${pageHeight}" role="img" aria-label="${xmlEscape(layout.name)} measured room plan">`,
     `<rect width="100%" height="100%" fill="#fbf8f2"/>`,
     `<g font-family="Arial, sans-serif" fill="#26352e">`,
-    `<text x="40" y="44" font-size="26" font-weight="700">Roomshift · ${xmlEscape(layout.name)}</text>`,
-    `<text x="40" y="73" font-size="14">Room ${formatDistance(layout.room.width)} × ${formatDistance(layout.room.depth)} · ceiling ${formatDistance(layout.room.height)}</text>`,
-    `<text x="40" y="96" font-size="12">Plan scale: 110 SVG units per meter. Measurements are entered by you; verify clearances in the room.</text>`,
+    ...title.map((row, i) => `<text x="40" y="${44 + i * 32}" font-size="26" font-weight="700">${row}</text>`),
+    `<text x="40" y="${top - 55}" font-size="14">Room ${formatDistance(layout.room.width)} × ${formatDistance(layout.room.depth)} · ceiling ${formatDistance(layout.room.height)}</text>`,
+    `<text x="40" y="${top - 32}" font-size="12">Plan scale: 110 SVG units per meter. Measurements are entered by you; verify clearances in the room.</text>`,
     `<rect x="${left}" y="${top}" width="${planWidth}" height="${planDepth}" fill="#f1ebdf" stroke="#26352e" stroke-width="3"/>`,
     `<text x="${pageWidth / 2}" y="${top - 9}" text-anchor="middle" font-size="13">BACK · ${formatDistance(layout.room.width)}</text>`,
     `<text x="${pageWidth / 2}" y="${top + planDepth + 23}" text-anchor="middle" font-size="13">FRONT</text>`,
@@ -442,10 +482,23 @@ export function exportPlanSvg(layout: Layout): string {
   });
   const legendTop = top + planDepth + 60;
   lines.push(`<text x="40" y="${legendTop}" font-size="14" font-weight="700">Dimensions: W × D × H. Center coordinates measured from the room center.</text>`);
+  let y = legendTop;
   layout.items.forEach((item, index) => {
     const degrees = Math.round(item.rotation * 180 / Math.PI);
-    lines.push(`<text x="40" y="${legendTop + 27 * (index + 1)}" font-size="13">${index + 1}. ${xmlEscape(item.name)} · ${formatDistance(item.width)} × ${formatDistance(item.depth)} × ${formatDistance(item.height)} · x ${formatDistance(item.x)}, z ${formatDistance(item.z)} · ${degrees}°${item.y ? ` · bottom ${formatDistance(item.y)}` : ''}${conflicts.has(item.id) ? ' · CHECK OVERLAP / BOUNDARY' : ''}</text>`);
+    y += 8;
+    for (const row of wrap(`${index + 1}. ${item.name}`, 13)) {
+      y += 19;
+      lines.push(`<text x="40" y="${y}" font-size="13" font-weight="700">${row}</text>`);
+    }
+    y += 19;
+    lines.push(`<text x="40" y="${y}" font-size="13">${formatDistance(item.width)} × ${formatDistance(item.depth)} × ${formatDistance(item.height)} · x ${formatDistance(item.x)}, z ${formatDistance(item.z)} · ${degrees}°${item.y ? ` · bottom ${formatDistance(item.y)}` : ''}</text>`);
+    if (conflicts.has(item.id)) {
+      y += 19;
+      lines.push(`<text x="40" y="${y}" font-size="13" fill="#ae4439">CHECK OVERLAP / BOUNDARY</text>`);
+    }
   });
+  const pageHeight = y + 42;
+  lines.unshift(`<svg xmlns="http://www.w3.org/2000/svg" width="${pageWidth}" height="${pageHeight}" viewBox="0 0 ${pageWidth} ${pageHeight}" role="img" aria-label="${xmlEscape(layout.name)} measured room plan">`);
   lines.push('</g></svg>');
   return lines.join('\n');
 }

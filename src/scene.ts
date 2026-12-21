@@ -36,6 +36,7 @@ const geometryKey = (item: Furniture) => JSON.stringify([item.kind, item.width, 
 /** One IWSDK renderer, scene graph, and saved state for browser and immersive sessions. */
 export async function mountScene(container: HTMLElement, options: {
   store: PlannerStore;
+  hasSaveConflict: () => boolean;
   onStatus?: (status: SceneStatus) => void;
 }): Promise<SceneController> {
   const { store, onStatus } = options;
@@ -215,7 +216,11 @@ export async function mountScene(container: HTMLElement, options: {
       button('Compare', () => setCompare(!compare), { active: () => compare }),
       button('Undo', () => store.undo(), { enabled: () => store.canUndo() }),
       button('Redo', () => store.redo(), { enabled: () => store.canRedo() }),
-      button('Save', () => say(store.save() ? 'Both layouts saved on this device.' : 'Device storage is unavailable.')),
+      button('Save', async () => {
+        const result = await store.saveToDevice();
+        say(result === 'saved' ? 'Both layouts saved on this device.' : result === 'conflict'
+          ? 'Saved work changed. Export first. Load discards edits.' : 'Device storage is unavailable.');
+      }),
       button('Load', () => say(store.load() ? 'Saved layouts restored.' : 'No saved layouts found.')),
       button('Copy A/B', () => { store.copyActiveToOther(); say('Current arrangement copied to the other layout.'); }),
       button('Export plan', download),
@@ -254,6 +259,7 @@ export async function mountScene(container: HTMLElement, options: {
     ].map(entry => onPage('number', entry)),
   ];
   const panel = createSpatialControls(world, buttons, () => {
+    if (controlPage === 'plan' && options.hasSaveConflict()) return 'Unsaved changes. Export first. Load discards edits.';
     if (numberEdit) return `${numberEdit.scope === 'room' ? 'Room ' : ''}${numberEdit.field === 'y' ? 'Elevation' : numberEdit.field}: ${numberEdit.value || '0'} cm${numberEdit.replace ? ' (replace)' : ''}${numberEdit.error ? ` | ${numberEdit.error}` : ''}`;
     const item = current();
     if (!item) return notice;
