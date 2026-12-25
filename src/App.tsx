@@ -151,6 +151,7 @@ function ArmchairGuide({ layout, selectionId, store }: {
   const selected = selectionId === chair.id;
   const { walls, closest } = clearanceForItem(chair, layout);
   const gap = formatDistance(walls.right);
+  const goalMet = walls.right >= 1 - 1e-8 && !!closest && closest.distance >= 0.2 - 1e-8;
   const nextStep = () => {
     if (layout === moved) store.undo();
     else if (!selected) store.select(chair.id);
@@ -163,8 +164,8 @@ function ArmchairGuide({ layout, selectionId, store }: {
     <span role="status">
       {layout === moved ? `Armchair moved. Right wall gap: ${gap}.`
         : selected ? `Armchair selected. Right wall gap: ${gap}.`
-        : 'Try moving the armchair away from the wall.'}
-      {layout === moved && closest && ` ${closest.name}: ${formatDistance(closest.distance)}.`}
+        : 'Room-fit challenge: move the sample armchair to reach a 100 cm right-wall gap while leaving at least 20 cm to the closest item.'}
+      {layout === moved && closest && ` ${closest.name}: ${formatDistance(closest.distance)}. ${goalMet ? 'Sample clearance goal met.' : 'Sample clearance goal not met.'}`}
     </span>
     {layoutLabel}
     <button className="button secondary" aria-describedby="active-layout" onClick={nextStep}>
