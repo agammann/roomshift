@@ -16,7 +16,7 @@
     "manifest": "node scripts/asset-manifest.mjs"
   },
   "dependencies": {
-    "@iwsdk/core": "1.1.0",
+    "@iwsdk/core": "1.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "file:vendor/super-three-0.187.0-roomshift.13.tgz"
